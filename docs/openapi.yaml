@@ -1,0 +1,259 @@
+openapi: 3.1.0
+info:
+  title: Sarahah Anonymous Feedback API
+  version: 1.1.0
+  description: REST API for anonymous messaging, message interactions, privacy controls, and anonymous questions and answers.
+servers:
+  - url: http://localhost:9000
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: API health check
+      responses:
+        '200':
+          description: API process is running
+  /message:
+    post:
+      security: []
+      summary: Send an anonymous or authenticated message
+      description: Authorization is optional. Multipart uploads may include up to three image attachments.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [receiverId]
+              properties:
+                receiverId: { type: string }
+                content: { type: string, minLength: 2, maxLength: 5000 }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [receiverId]
+              properties:
+                receiverId: { type: string }
+                content: { type: string }
+                attachments:
+                  type: array
+                  maxItems: 3
+                  items: { type: string, format: binary }
+      responses:
+        '201': { description: Message created; sender identity is omitted from the response }
+        '400': { description: Invalid request or content blocked by safety checks }
+        '404': { description: Recipient not found }
+    get:
+      summary: List messages for the authenticated user
+      parameters:
+        - in: query
+          name: type
+          schema: { type: string, enum: ['0', '1', '2'], default: '0' }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - in: query
+          name: archived
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200': { description: Paginated messages }
+        '401': { description: Authentication required }
+  /message/{messageId}:
+    parameters:
+      - $ref: '#/components/parameters/messageId'
+    get:
+      summary: Read a received message
+      responses:
+        '200': { description: Message returned without sender identity }
+        '404': { description: Message not found }
+    delete:
+      summary: Delete a received message
+      responses:
+        '200': { description: Message deleted }
+        '404': { description: Message not found }
+  /message/{messageId}/interaction:
+    patch:
+      summary: Update message reaction and inbox state
+      parameters:
+        - $ref: '#/components/parameters/messageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                reaction: { type: [string, 'null'], enum: [like, love, laugh, support, insightful, null] }
+                isArchived: { type: boolean }
+                isPinned: { type: boolean }
+                isRead: { type: boolean }
+      responses:
+        '200': { description: Interaction updated }
+        '404': { description: Message not found }
+  /message/{messageId}/reply:
+    post:
+      summary: Add a public reply to a received message
+      parameters:
+        - $ref: '#/components/parameters/messageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '200': { description: Public reply saved }
+  /message/{messageId}/share:
+    patch:
+      summary: Enable or disable public sharing for a received message
+      parameters:
+        - $ref: '#/components/parameters/messageId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isPubliclyShared: { type: boolean, default: true }
+      responses:
+        '200': { description: Sharing preference updated }
+  /message/public/{userId}:
+    get:
+      security: []
+      summary: List messages explicitly shared by a user
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        '200': { description: Publicly shared messages without sender identity }
+  /user/messaging-settings:
+    get:
+      summary: Get messaging privacy settings
+      responses:
+        '200': { description: Current messaging settings }
+    patch:
+      summary: Update messaging privacy settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                allowAnonymousMessages: { type: boolean }
+                allowRegisteredMessages: { type: boolean }
+                allowPublicReplies: { type: boolean }
+                positiveFeedbackOnly: { type: boolean }
+      responses:
+        '200': { description: Settings updated }
+  /questions:
+    post:
+      summary: Create an anonymous question or poll
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt, type]
+              properties:
+                prompt: { type: string, minLength: 3, maxLength: 300 }
+                type: { type: string, enum: [open, multiple_choice] }
+                options:
+                  type: array
+                  minItems: 2
+                  maxItems: 10
+                  items: { type: string, maxLength: 120 }
+                expiresAt: { type: string, format: date-time }
+                responseLimit: { type: integer, minimum: 1, maximum: 10000, default: 1000 }
+      responses:
+        '201': { description: Question created }
+    get:
+      summary: List questions owned by the authenticated user
+      responses:
+        '200': { description: Paginated questions }
+  /questions/{questionId}:
+    parameters:
+      - in: path
+        name: questionId
+        required: true
+        schema: { type: string }
+    get:
+      security: []
+      summary: Get an active question before answering
+      responses:
+        '200': { description: Public question details }
+        '404': { description: Question not found or expired }
+    patch:
+      summary: Update an owned question
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                prompt: { type: string, minLength: 3, maxLength: 300 }
+                isActive: { type: boolean }
+                expiresAt: { type: [string, 'null'], format: date-time }
+      responses:
+        '200': { description: Question updated }
+    delete:
+      summary: Delete an owned question
+      responses:
+        '200': { description: Question deleted }
+  /questions/{questionId}/answers:
+    parameters:
+      - in: path
+        name: questionId
+        required: true
+        schema: { type: string }
+    post:
+      security: []
+      summary: Submit an anonymous answer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content: { type: string, maxLength: 2000 }
+                selectedOption: { type: string, maxLength: 120 }
+      responses:
+        '201': { description: Anonymous answer accepted }
+        '409': { description: Question closed, expired, or response limit reached }
+    get:
+      summary: List answers for an owned question
+      responses:
+        '200': { description: Paginated anonymous answers }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    messageId:
+      in: path
+      name: messageId
+      required: true
+      schema: { type: string }
